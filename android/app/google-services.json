@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "455147985425",
+    "project_id": "rescue-1122-mcq-assessment",
+    "storage_bucket": "rescue-1122-mcq-assessment.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:455147985425:android:ee78d9a1663a31d0782fb0",
+        "android_client_info": {
+          "package_name": "com.example.mcq_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAmTXKlCW9cSNyg00srWPox8k4wAZGKOFY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

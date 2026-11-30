@@ -1,0 +1,229 @@
+import 'package:flutter/material.dart';
+import 'question_model.dart';
+import 'result_screen.dart';
+import 'services/firestore_question_service.dart';
+import 'signature_footer.dart';
+
+class ExamScreen extends StatefulWidget {
+  final String? candidateEmail;
+  final String? designation;
+
+  const ExamScreen({
+    super.key,
+    this.candidateEmail,
+    this.designation,
+  });
+
+  @override
+  State<ExamScreen> createState() => _ExamScreenState();
+}
+
+class _ExamScreenState extends State<ExamScreen> {
+  final FirestoreQuestionService _firestoreService = FirestoreQuestionService();
+
+  List<Question> _questions = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+  int _currentIndex = 0;
+  int? _selectedOptionIndex;
+  int _score = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadQuestions();
+  }
+
+  Future<void> _loadQuestions() async {
+    final designationCode = widget.designation?.trim();
+
+    if (designationCode == null || designationCode.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _questions = [];
+          _isLoading = false;
+        });
+      }
+      return;
+    }
+
+    try {
+      final cloudDocs =
+          await _firestoreService.fetchByDesignation(designationCode);
+      final cloudQuestions = <Question>[];
+
+      for (final item in cloudDocs) {
+        if (item.question.trim().isNotEmpty &&
+            item.options.length >= 2 &&
+            item.correctIndex >= 0 &&
+            item.correctIndex < item.options.length) {
+          cloudQuestions.add(
+            Question(
+              questionText: item.question,
+              options: item.options,
+              correctOptionIndex: item.correctIndex,
+            ),
+          );
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _questions = cloudQuestions;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Failed to load questions from cloud: $e';
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  void _submitAnswer() {
+    if (_selectedOptionIndex == null || _questions.isEmpty) return;
+
+    final Question currentQuestion = _questions[_currentIndex];
+    if (_selectedOptionIndex == currentQuestion.correctOptionIndex) {
+      _score++;
+    }
+
+    if (_currentIndex + 1 < _questions.length) {
+      setState(() {
+        _currentIndex++;
+        _selectedOptionIndex = null;
+      });
+    } else {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ResultScreen(
+            score: _score,
+            totalQuestions: _questions.length,
+            candidateEmail: widget.candidateEmail,
+            designation: widget.designation,
+          ),
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = (widget.designation != null && widget.designation!.isNotEmpty)
+        ? '${widget.designation} Exam'
+        : 'Rescue 1122 Exam';
+
+    if (_isLoading) {
+      return Scaffold(
+        appBar: AppBar(title: Text(label)),
+        body: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircularProgressIndicator(),
+              SizedBox(height: 12),
+              Text('Loading AI-generated questions...'),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(label)),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20.0),
+            child: Text(
+              _errorMessage!,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (_questions.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: Text(label)),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(20.0),
+            child: Text(
+              'No MCQs generated yet for ${widget.designation ?? "this designation"}.\n'
+              'Please upload study material in the Admin Generator first.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final Question question = _questions[_currentIndex];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          '$label (${_currentIndex + 1}/${_questions.length})',
+        ),
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(20.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              question.questionText,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+            ),
+            const SizedBox(height: 20),
+            RadioGroup<int>(
+              groupValue: _selectedOptionIndex,
+              onChanged: (value) {
+                setState(() {
+                  _selectedOptionIndex = value;
+                });
+              },
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: List.generate(question.options.length, (index) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10.0),
+                    child: RadioListTile<int>(
+                      value: index,
+                      title: Text(question.options[index]),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: BorderSide(color: Colors.grey.shade300),
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+            const Spacer(),
+            FilledButton(
+              onPressed: _selectedOptionIndex == null ? null : _submitAnswer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14.0),
+                child: Text(
+                  _currentIndex + 1 == _questions.length
+                      ? 'Finish Exam'
+                      : 'Next Question',
+                ),
+              ),
+            ),
+            const AppSignatureFooter(),
+          ],
+        ),
+      ),
+    );
+  }
+}

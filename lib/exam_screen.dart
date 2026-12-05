@@ -128,14 +128,7 @@ class _ExamScreenState extends State<ExamScreen> {
       return Scaffold(
         appBar: AppBar(title: Text(label)),
         body: const Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 12),
-              Text('Loading AI-generated questions...'),
-            ],
-          ),
+          child: CircularProgressIndicator(),
         ),
       );
     }

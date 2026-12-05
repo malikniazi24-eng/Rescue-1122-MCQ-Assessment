@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'services/ai_mcq_generator_service.dart';
@@ -23,6 +24,9 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
 
   bool _isGenerating = false;
   bool _isPublishing = false;
+  String _progressText = '';
+  int _publishSavedCount = 0;
+  int _publishTotalCount = 0;
   List<CloudMcqQuestion> _generatedMcqs = [];
 
   @override
@@ -59,6 +63,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
     setState(() {
       _isGenerating = true;
       _generatedMcqs = [];
+      _progressText = 'Starting batch generation (0/$_questionCount)...';
     });
 
     try {
@@ -67,9 +72,18 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
         count: _questionCount,
         rawText: _textController.text,
         pdfBytes: _pdfBytes,
+        onProgress: (generatedSoFar, target) {
+          if (mounted) {
+            setState(() {
+              _progressText =
+                  'Generated $generatedSoFar of $target MCQs in batches...';
+            });
+          }
+        },
       );
+      if (!mounted) return;
       setState(() => _generatedMcqs = mcqs);
-      if (mounted && mcqs.isEmpty) {
+      if (mcqs.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -85,15 +99,26 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _isGenerating = false);
+      if (mounted) {
+        setState(() {
+          _isGenerating = false;
+          _progressText = '';
+        });
+      }
     }
   }
 
   Future<void> _publishAllToFirestore() async {
     if (_generatedMcqs.isEmpty) return;
-    setState(() => _isPublishing = true);
+    final total = _generatedMcqs.length;
+    setState(() {
+      _isPublishing = true;
+      _publishSavedCount = 0;
+      _publishTotalCount = total;
+    });
 
     try {
+      int saved = 0;
       for (final mcq in _generatedMcqs) {
         await _firestoreService.addQuestion(
           designation: mcq.designation,
@@ -101,21 +126,23 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
           options: mcq.options,
           correctIndex: mcq.correctIndex,
         );
+        saved++;
+        if (mounted && (saved % 25 == 0 || saved == total)) {
+          setState(() => _publishSavedCount = saved);
+        }
       }
-      final savedCount = _generatedMcqs.length;
+      if (!mounted) return;
       setState(() {
         _generatedMcqs = [];
         _pdfBytes = null;
         _pdfFileName = null;
         _textController.clear();
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Published $savedCount MCQs for $_selectedDesignation!'),
-          ),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Published $saved MCQs for $_selectedDesignation!'),
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -123,12 +150,68 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _isPublishing = false);
+      if (mounted) {
+        setState(() {
+          _isPublishing = false;
+          _publishSavedCount = 0;
+          _publishTotalCount = 0;
+        });
+      }
     }
+  }
+
+  void _showRegisteredCandidatesDialog(List<QueryDocumentSnapshot> docs) {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Registered Candidates (${docs.length})'),
+        content: SizedBox(
+          width: double.maxFinite,
+          height: 360,
+          child: docs.isEmpty
+              ? const Center(child: Text('No registrations yet.'))
+              : ListView.separated(
+                  itemCount: docs.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final raw = docs[index].data();
+                    final data = raw is Map<String, dynamic>
+                        ? raw
+                        : <String, dynamic>{};
+                    final name = (data['name'] ?? 'Unknown').toString();
+                    final email = (data['email'] ?? docs[index].id).toString();
+                    final designation =
+                        (data['designation'] ?? 'N/A').toString();
+                    final empCode = (data['employeeCode'] ?? 'N/A').toString();
+                    final district = (data['district'] ?? 'N/A').toString();
+
+                    return ListTile(
+                      dense: true,
+                      leading: CircleAvatar(child: Text('${index + 1}')),
+                      title: Text(name),
+                      subtitle: Text(
+                        '$email\nDesignation: $designation | Emp Code: $empCode | District: $district',
+                      ),
+                      isThreeLine: true,
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final previewLimit =
+        _generatedMcqs.length > 30 ? 30 : _generatedMcqs.length;
+
     return Scaffold(
       appBar: AppBar(title: const Text('Auto MCQ Generator (PDF / Text)')),
       body: SingleChildScrollView(
@@ -136,6 +219,33 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            StreamBuilder<QuerySnapshot>(
+              stream: FirebaseFirestore.instance
+                  .collection('candidates')
+                  .snapshots(),
+              builder: (context, snapshot) {
+                final docs = snapshot.data?.docs ?? [];
+                return Card(
+                  color: Colors.indigo.shade50,
+                  margin: const EdgeInsets.only(bottom: 16),
+                  child: ListTile(
+                    leading: const Icon(Icons.people, color: Colors.indigo),
+                    title: Text(
+                      snapshot.hasError
+                          ? 'Registrations: Error loading'
+                          : 'Total Registrations: ${docs.length}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    subtitle:
+                        const Text('Tap View List to see candidate emails'),
+                    trailing: TextButton(
+                      onPressed: () => _showRegisteredCandidatesDialog(docs),
+                      child: const Text('View List'),
+                    ),
+                  ),
+                );
+              },
+            ),
             Row(
               children: [
                 Expanded(
@@ -155,14 +265,14 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                 ),
                 const SizedBox(width: 12),
                 SizedBox(
-                  width: 130,
+                  width: 145,
                   child: DropdownButtonFormField(
                     initialValue: _questionCount,
                     decoration: const InputDecoration(
                       labelText: 'MCQs',
                       border: OutlineInputBorder(),
                     ),
-                    items: [5, 10, 15, 20, 30]
+                    items: [10, 20, 30, 50, 100, 250, 500, 1000]
                         .map((n) => DropdownMenuItem(value: n, child: Text('$n Qs')))
                         .toList(),
                     onChanged: (val) {
@@ -218,16 +328,31 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                 ),
               ),
             ),
+            if (_isGenerating && _progressText.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(_progressText)),
+                ],
+              ),
+            ],
             if (_generatedMcqs.isNotEmpty) ...[
               const SizedBox(height: 24),
               Text(
-                'Generated Preview (${_generatedMcqs.length} MCQs)',
+                'Generated ${_generatedMcqs.length} MCQs'
+                '${_generatedMcqs.length > previewLimit ? ' (Showing first $previewLimit in preview; all ${_generatedMcqs.length} will save)' : ''}',
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.bold,
                     ),
               ),
               const SizedBox(height: 10),
-              ...List.generate(_generatedMcqs.length, (i) {
+              ...List.generate(previewLimit, (i) {
                 final mcq = _generatedMcqs[i];
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
@@ -264,7 +389,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Text(
                     _isPublishing
-                        ? 'Saving to Firestore...'
+                        ? 'Saving to Firestore ($_publishSavedCount/$_publishTotalCount)...'
                         : 'Save All ${_generatedMcqs.length} MCQs for Candidates',
                   ),
                 ),

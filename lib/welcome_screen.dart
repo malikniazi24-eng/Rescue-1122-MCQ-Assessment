@@ -7,7 +7,7 @@ import 'signature_footer.dart';
 class WelcomeScreen extends StatelessWidget {
   const WelcomeScreen({super.key});
 
-  static const String _adminPin = '1122'; // Change to your private PIN
+  static const String _adminPin = '1213'; // Change to your private PIN
 
   void _promptAdminPin(BuildContext context) {
     final pinController = TextEditingController();

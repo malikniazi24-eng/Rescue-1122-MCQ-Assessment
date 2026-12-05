@@ -57,6 +57,7 @@ class FirestoreQuestionService {
     'EMT',
     'HTV',
     'LTV',
+    'CADRE',
   ];
 
   final CollectionReference _questionsRef =

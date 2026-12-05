@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'question_model.dart';
 import 'result_screen.dart';
@@ -19,6 +20,7 @@ class ExamScreen extends StatefulWidget {
 }
 
 class _ExamScreenState extends State<ExamScreen> {
+  static const int _questionsPerAttempt = 20;
   final FirestoreQuestionService _firestoreService = FirestoreQuestionService();
 
   List<Question> _questions = [];
@@ -67,9 +69,14 @@ class _ExamScreenState extends State<ExamScreen> {
         }
       }
 
+      cloudQuestions.shuffle(Random());
+      final attemptQuestions = cloudQuestions.length > _questionsPerAttempt
+          ? cloudQuestions.sublist(0, _questionsPerAttempt)
+          : cloudQuestions;
+
       if (mounted) {
         setState(() {
-          _questions = cloudQuestions;
+          _questions = attemptQuestions;
           _isLoading = false;
         });
       }

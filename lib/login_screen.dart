@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'candidate_storage.dart';
 import 'designation_screen.dart';
@@ -17,6 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   Map? _loggedInCandidate;
+  String? _registeredDesignation;
 
   @override
   void initState() {
@@ -47,12 +49,24 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final hour24 = local.hour;
     final period = hour24 >= 12 ? 'PM' : 'AM';
-    final hour12 = (hour24 % 12 == 0 ? 12 : hour24 % 12)
-        .toString()
-        .padLeft(2, '0');
+    final hour12 =
+        (hour24 % 12 == 0 ? 12 : hour24 % 12).toString().padLeft(2, '0');
     final minute = local.minute.toString().padLeft(2, '0');
 
     return '$day-$month-$year  •  $hour12:$minute $period';
+  }
+
+  Future<String?> _fetchRegisteredDesignation(String email) async {
+    try {
+      final doc = await FirebaseFirestore.instance
+          .collection('candidates')
+          .doc(email.trim().toLowerCase())
+          .get();
+      if (doc.exists) {
+        return doc.data()?['designation']?.toString();
+      }
+    } catch (_) {}
+    return null;
   }
 
   Future<void> _handleLogin() async {
@@ -73,14 +87,21 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    final email = (candidate['email'] ?? _emailController.text).toString();
+    final designation = await _fetchRegisteredDesignation(email);
+
+    if (!mounted) return;
     setState(() {
       _loggedInCandidate = candidate;
+      _registeredDesignation = designation;
     });
   }
 
   @override
   Widget build(BuildContext context) {
     final attempts = (_loggedInCandidate?['attempts'] as List?) ?? [];
+    final isCommunityMember =
+        _registeredDesignation?.trim().toLowerCase() == 'community member';
 
     return Scaffold(
       appBar: AppBar(title: const Text('Candidate Login')),
@@ -101,7 +122,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ),
                       ),
                       const SizedBox(height: 6),
-                      const Text('Enter your verified email and password.'),
+                      const Text('Enter your registered email and password.'),
                       const SizedBox(height: 20),
                       TextField(
                         controller: _emailController,
@@ -148,15 +169,28 @@ class _LoginScreenState extends State<LoginScreen> {
                             textAlign: TextAlign.center,
                             style: Theme.of(context)
                                 .textTheme
-                                .headlineSmall?.copyWith(
+                                .headlineSmall
+                                ?.copyWith(
                                   fontWeight: FontWeight.bold,
                                 ),
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            'Verified Email: ${_loggedInCandidate!['email']}',
+                            'Email: ${_loggedInCandidate!['email']}',
                             textAlign: TextAlign.center,
                           ),
+                          if (_registeredDesignation != null &&
+                              _registeredDesignation!.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              'Role: $_registeredDesignation',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.indigo.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           Text(
                             'Total Attempts: ${attempts.length}',
@@ -177,6 +211,8 @@ class _LoginScreenState extends State<LoginScreen> {
                                   builder: (_) => DesignationScreen(
                                     candidateEmail: email,
                                     candidateName: name,
+                                    registeredDesignation:
+                                        _registeredDesignation,
                                   ),
                                 ),
                               );
@@ -191,9 +227,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               }
                             },
                             icon: const Icon(Icons.badge_outlined),
-                            label: const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 14.0),
-                              child: Text('Select Designation & Start Exam'),
+                            label: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 14.0),
+                              child: Text(
+                                isCommunityMember
+                                    ? 'Start CADRE MCQ Assessment'
+                                    : 'Select Designation & Start Exam',
+                              ),
                             ),
                           ),
                           const SizedBox(height: 24),
@@ -207,7 +248,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           const SizedBox(height: 8),
                           if (attempts.isEmpty)
                             const Text(
-                                'No attempts yet. Tap above to choose your designation and start.')
+                                'No attempts yet. Tap above to start your assessment.')
                           else
                             ...attempts.map((att) {
                               final map = att is Map ? att : {};

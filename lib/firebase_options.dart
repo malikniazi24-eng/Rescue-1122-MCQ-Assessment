@@ -27,10 +27,9 @@ class DefaultFirebaseOptions {
     measurementId: 'G-23KB0VT2E9',
   );
 
-  // Remember to replace these placeholders with your Android keys from google-services.json
   static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'YOUR_API_KEY',
-    appId: 'YOUR_MOBILESDK_APP_ID',
+    apiKey: 'AIzaSyAmTXKlCW9cSNyg00srWPox8k4wAZGKOFY',
+    appId: '1:455147985425:android:ee78d9a1663a31d0782fb0',
     messagingSenderId: '455147985425',
     projectId: 'rescue-1122-mcq-assessment',
     storageBucket: 'rescue-1122-mcq-assessment.firebasestorage.app',

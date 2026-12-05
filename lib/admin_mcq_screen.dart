@@ -17,7 +17,9 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
   final _firestoreService = FirestoreQuestionService();
   final _textController = TextEditingController();
 
-  String _selectedDesignation = FirestoreQuestionService.designations.first;
+  late final Set<String> _selectedDesignations = {
+    FirestoreQuestionService.designations.first,
+  };
   int _questionCount = 10;
   Uint8List? _pdfBytes;
   String? _pdfFileName;
@@ -33,6 +35,16 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
   void dispose() {
     _textController.dispose();
     super.dispose();
+  }
+
+  void _toggleDesignation(String designation, bool selected) {
+    setState(() {
+      if (selected) {
+        _selectedDesignations.add(designation);
+      } else {
+        _selectedDesignations.remove(designation);
+      }
+    });
   }
 
   Future<void> _pickPdf() async {
@@ -51,6 +63,14 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
   }
 
   Future<void> _generateMcqs() async {
+    if (_selectedDesignations.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select at least one designation first.'),
+        ),
+      );
+      return;
+    }
     if (_pdfBytes == null && _textController.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -60,30 +80,56 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
       return;
     }
 
+    final designations = _selectedDesignations.toList();
+    final totalTarget = designations.length * _questionCount;
+
     setState(() {
       _isGenerating = true;
       _generatedMcqs = [];
-      _progressText = 'Starting batch generation (0/$_questionCount)...';
+      _progressText =
+          'Starting generation (0/$totalTarget across ${designations.length} designation(s))...';
     });
 
     try {
-      final mcqs = await _aiService.generateFromMaterial(
-        designation: _selectedDesignation,
-        count: _questionCount,
-        rawText: _textController.text,
-        pdfBytes: _pdfBytes,
-        onProgress: (generatedSoFar, target) {
-          if (mounted) {
-            setState(() {
-              _progressText =
-                  'Generated $generatedSoFar of $target MCQs in batches...';
-            });
-          }
-        },
-      );
+      final allGenerated = <CloudMcqQuestion>[];
+      int completedBeforeCurrent = 0;
+      final batchStamp = DateTime.now().microsecondsSinceEpoch;
+
+      for (final designation in designations) {
+        final mcqsForRole = await _aiService.generateFromMaterial(
+          designation: designation,
+          count: _questionCount,
+          rawText: _textController.text,
+          pdfBytes: _pdfBytes,
+          onProgress: (generatedSoFar, target) {
+            if (mounted) {
+              final overallDone = completedBeforeCurrent + generatedSoFar;
+              setState(() {
+                _progressText =
+                    '[$designation] Generated $generatedSoFar/$target ($overallDone/$totalTarget total)...';
+              });
+            }
+          },
+        );
+
+        for (var idx = 0; idx < mcqsForRole.length; idx++) {
+          final item = mcqsForRole[idx];
+          allGenerated.add(
+            CloudMcqQuestion(
+              id: '${designation}_${batchStamp}_${allGenerated.length}_$idx',
+              designation: designation,
+              question: item.question,
+              options: List<String>.from(item.options),
+              correctIndex: item.correctIndex,
+            ),
+          );
+        }
+        completedBeforeCurrent += mcqsForRole.length;
+      }
+
       if (!mounted) return;
-      setState(() => _generatedMcqs = mcqs);
-      if (mcqs.isEmpty) {
+      setState(() => _generatedMcqs = allGenerated);
+      if (allGenerated.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
@@ -111,6 +157,11 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
   Future<void> _publishAllToFirestore() async {
     if (_generatedMcqs.isEmpty) return;
     final total = _generatedMcqs.length;
+    final usedDesignations = _generatedMcqs
+        .map((q) => q.designation)
+        .toSet()
+        .join(', ');
+
     setState(() {
       _isPublishing = true;
       _publishSavedCount = 0;
@@ -140,7 +191,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Published $saved MCQs for $_selectedDesignation!'),
+          content: Text('Published $saved MCQs for $usedDesignations!'),
         ),
       );
     } catch (e) {
@@ -211,6 +262,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
   Widget build(BuildContext context) {
     final previewLimit =
         _generatedMcqs.length > 30 ? 30 : _generatedMcqs.length;
+    final totalPlanned = _selectedDesignations.length * _questionCount;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Auto MCQ Generator (PDF / Text)')),
@@ -247,20 +299,26 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
               },
             ),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: DropdownButtonFormField(
-                    initialValue: _selectedDesignation,
+                  child: InputDecorator(
                     decoration: const InputDecoration(
-                      labelText: 'Designation',
+                      labelText: 'Designations (Select 1 or more)',
                       border: OutlineInputBorder(),
                     ),
-                    items: FirestoreQuestionService.designations
-                        .map((d) => DropdownMenuItem(value: d, child: Text(d)))
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) setState(() => _selectedDesignation = val);
-                    },
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: FirestoreQuestionService.designations.map((d) {
+                        final isSelected = _selectedDesignations.contains(d);
+                        return FilterChip(
+                          label: Text(d),
+                          selected: isSelected,
+                          onSelected: (val) => _toggleDesignation(d, val),
+                        );
+                      }).toList(),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -269,7 +327,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                   child: DropdownButtonFormField(
                     initialValue: _questionCount,
                     decoration: const InputDecoration(
-                      labelText: 'MCQs',
+                      labelText: 'MCQs / Role',
                       border: OutlineInputBorder(),
                     ),
                     items: [10, 20, 30, 50, 100, 250, 500, 1000]
@@ -324,7 +382,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                 child: Text(
                   _isGenerating
                       ? 'Generating MCQs from Material...'
-                      : 'Generate MCQs Automatically',
+                      : 'Generate MCQs ($totalPlanned Total)',
                 ),
               ),
             ),
@@ -362,7 +420,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Q${i + 1}. ${mcq.question}',
+                          'Q${i + 1} [${mcq.designation}]. ${mcq.question}',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 6),

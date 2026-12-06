@@ -11,6 +11,9 @@ class AiMcqGeneratorService {
     Uint8List? pdfBytes,
     void Function(int generatedSoFar, int target)? onProgress,
   }) async {
+    final bool includeUrduQuestion =
+        FirestoreQuestionService.supportsUrduQuestion(designation);
+
     final model = FirebaseAI.googleAI().generativeModel(
       model: 'gemini-3.5-flash-lite',
       generationConfig: GenerationConfig(
@@ -29,6 +32,27 @@ class AiMcqGeneratorService {
       final int currentBatchTarget =
           remaining > batchSize ? batchSize : remaining;
 
+      final String urduRule = includeUrduQuestion
+          ? '- Add "questionUr" with a clear, accurate Urdu translation of the question ONLY. Do NOT translate the options into Urdu; keep all 4 options strictly in English.\n'
+          : '';
+
+      final String schemaExample = includeUrduQuestion
+          ? '''[
+  {
+    "question": "Question text here?",
+    "questionUr": "سوال کا اردو ترجمہ یہاں؟",
+    "options": ["Option A", "Option B", "Option C", "Option D"],
+    "correctIndex": 0
+  }
+]'''
+          : '''[
+  {
+    "question": "Question text here?",
+    "options": ["Option A", "Option B", "Option C", "Option D"],
+    "correctIndex": 0
+  }
+]''';
+
       final prompt = '''
 You are an expert Rescue 1122 Punjab exam setter for the designation "$designation".
 This is batch ${batchIndex + 1} of $totalBatches. Focus on covering distinct chapters, topics, rules, numbers, and procedures across the entire provided study material so there is zero repetition.
@@ -37,16 +61,10 @@ Generate exactly $currentBatchTarget high-quality, unique multiple-choice questi
 Rules:
 - Every question must come strictly from the provided material.
 - Do NOT repeat basic or previously covered facts; cover deeper details and different sections in each batch.
-- Provide exactly 4 clear options per question.
+$urduRule- Provide exactly 4 clear English options per question.
 - "correctIndex" must be an integer from 0 to 3 matching the right option.
 - Return ONLY a valid JSON array using this exact schema:
-[
-  {
-    "question": "Question text here?",
-    "options": ["Option A", "Option B", "Option C", "Option D"],
-    "correctIndex": 0
-  }
-]
+$schemaExample
 ''';
 
       final parts = <Part>[TextPart(prompt)];
@@ -66,9 +84,14 @@ Rules:
         for (final item in decoded) {
           if (item is Map<String, dynamic>) {
             final qText = (item['question'] ?? '').toString().trim();
+            final qUr = includeUrduQuestion
+                ? (item['questionUr'] ?? '').toString().trim()
+                : '';
             final normalizedKey = qText.toLowerCase();
             final opts = item['options'] is List
-                ? (item['options'] as List).map((e) => e.toString()).toList()
+                ? (item['options'] as List)
+                    .map((e) => e.toString().trim())
+                    .toList()
                 : <String>[];
             final idx =
                 item['correctIndex'] is int ? item['correctIndex'] as int : 0;
@@ -84,6 +107,7 @@ Rules:
                   id: '',
                   designation: designation,
                   question: qText,
+                  questionUr: qUr,
                   options: opts,
                   correctIndex: idx,
                 ),

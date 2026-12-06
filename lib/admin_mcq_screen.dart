@@ -119,6 +119,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
               id: '${designation}_${batchStamp}_${allGenerated.length}_$idx',
               designation: designation,
               question: item.question,
+              questionUr: item.questionUr,
               options: List<String>.from(item.options),
               correctIndex: item.correctIndex,
             ),
@@ -174,6 +175,7 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
         await _firestoreService.addQuestion(
           designation: mcq.designation,
           question: mcq.question,
+          questionUr: mcq.questionUr,
           options: mcq.options,
           correctIndex: mcq.correctIndex,
         );
@@ -423,6 +425,22 @@ class _AdminMcqScreenState extends State<AdminMcqScreen> {
                           'Q${i + 1} [${mcq.designation}]. ${mcq.question}',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
+                        if (mcq.questionUr.trim().isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Directionality(
+                            textDirection: TextDirection.rtl,
+                            child: Align(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Text(
+                                mcq.questionUr,
+                                style: const TextStyle(
+                                  height: 1.55,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 6),
                         ...List.generate(mcq.options.length, (optIdx) {
                           final isRight = optIdx == mcq.correctIndex;

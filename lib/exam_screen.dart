@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'attempt_review_model.dart';
 import 'question_model.dart';
 import 'result_screen.dart';
 import 'services/firestore_question_service.dart';
@@ -24,6 +25,7 @@ class _ExamScreenState extends State<ExamScreen> {
   final FirestoreQuestionService _firestoreService = FirestoreQuestionService();
 
   List<Question> _questions = [];
+  List<int?> _selectedAnswers = [];
   bool _isLoading = true;
   String? _errorMessage;
   int _currentIndex = 0;
@@ -43,6 +45,7 @@ class _ExamScreenState extends State<ExamScreen> {
       if (mounted) {
         setState(() {
           _questions = [];
+          _selectedAnswers = [];
           _isLoading = false;
         });
       }
@@ -62,6 +65,7 @@ class _ExamScreenState extends State<ExamScreen> {
           cloudQuestions.add(
             Question(
               questionText: item.question,
+              questionUr: item.questionUr,
               options: item.options,
               correctOptionIndex: item.correctIndex,
             ),
@@ -77,6 +81,7 @@ class _ExamScreenState extends State<ExamScreen> {
       if (mounted) {
         setState(() {
           _questions = attemptQuestions;
+          _selectedAnswers = List<int?>.filled(attemptQuestions.length, null);
           _isLoading = false;
         });
       }
@@ -94,16 +99,33 @@ class _ExamScreenState extends State<ExamScreen> {
     if (_selectedOptionIndex == null || _questions.isEmpty) return;
 
     final Question currentQuestion = _questions[_currentIndex];
-    if (_selectedOptionIndex == currentQuestion.correctOptionIndex) {
+    final int chosen = _selectedOptionIndex!;
+    _selectedAnswers[_currentIndex] = chosen;
+
+    if (chosen == currentQuestion.correctOptionIndex) {
       _score++;
     }
 
     if (_currentIndex + 1 < _questions.length) {
       setState(() {
         _currentIndex++;
-        _selectedOptionIndex = null;
+        _selectedOptionIndex = _selectedAnswers[_currentIndex];
       });
     } else {
+      final reviewItems = List<AttemptReviewItem>.generate(
+        _questions.length,
+        (index) {
+          final q = _questions[index];
+          return AttemptReviewItem(
+            questionText: q.questionText,
+            questionUr: q.questionUr,
+            options: q.options,
+            selectedIndex: _selectedAnswers[index],
+            correctIndex: q.correctOptionIndex,
+          );
+        },
+      );
+
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(
@@ -112,6 +134,7 @@ class _ExamScreenState extends State<ExamScreen> {
             totalQuestions: _questions.length,
             candidateEmail: widget.candidateEmail,
             designation: widget.designation,
+            reviewItems: reviewItems,
           ),
         ),
       );
@@ -183,6 +206,22 @@ class _ExamScreenState extends State<ExamScreen> {
                     fontWeight: FontWeight.bold,
                   ),
             ),
+            if (question.questionUr.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Directionality(
+                textDirection: TextDirection.rtl,
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    question.questionUr,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          height: 1.65,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 20),
             RadioGroup<int>(
               groupValue: _selectedOptionIndex,
